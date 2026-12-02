@@ -8,3 +8,7 @@ __pycache__
 .ipynb_checkpoints
 
 .env
+
+# Poetry in-project venv and cache (devcontainer)
+.venv
+.cache

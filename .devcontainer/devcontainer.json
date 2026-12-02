@@ -1,0 +1,72 @@
+// For format details, see https://aka.ms/devcontainer.json. For config options,
+// see https://containers.dev/implementors/json_reference/
+{
+  "name": "on-demand-downscaling (Python 3.11, Poetry & Redis)",
+  // A custom Dockerfile, rather than a plain base image, because the app needs a
+  // Redis server for RQ (job queue + one-time auth codes). The app defaults
+  // REDIS_URL to redis://localhost:6379/0, so an in-container Redis needs no
+  // configuration.
+  "build": {
+    // The VARIANT (base image OS) build arg is deliberately NOT repeated here --
+    // it defaults in the Dockerfile, so there is exactly one place to change it.
+    "dockerfile": "Dockerfile"
+  },
+  // Mount the repo at the SAME absolute path it has on the host, rather than
+  // the default /workspaces/<name>. Claude Code keys its per-project state --
+  // session history AND the memory directory -- on that path.
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind,consistency=cached",
+  "workspaceFolder": "${localWorkspaceFolder}",
+  "features": {
+    "ghcr.io/devcontainers/features/git:1": {},
+    // For building/running panel_app/Dockerfile and docker-compose.yml.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    // pyproject allows >=3.10, but match the production image (python:3.11-slim
+    // in panel_app/Dockerfile).
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "3.11"
+    },
+    "ghcr.io/devcontainers-extra/features/poetry:2": {
+      "version": "2.1.3"
+    }
+  },
+  "forwardPorts": [5006, 9181],
+  "portsAttributes": {
+    "5006": { "label": "Panel app" },
+    "9181": { "label": "RQ dashboard" }
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "remote.autoForwardPorts": false,
+        // The in-project venv that post-install.sh builds with Poetry.
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python"
+      },
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-toolsai.jupyter"
+      ]
+    }
+  },
+  // Bind mounts below error out if their host source is missing (unlike the old
+  // -v syntax, --mount does not auto-create it), so make sure these paths exist
+  // before the container is created. Harmless no-ops for non-Claude-Code users:
+  // they just get an empty dir/file mounted in.
+  "initializeCommand": "mkdir -p ${localEnv:HOME}/.claude && touch ${localEnv:HOME}/.claude.json",
+  "postCreateCommand": "bash ./.devcontainer/post-install.sh",
+  "postStartCommand": "bash ./.devcontainer/post-start.sh",
+  "remoteUser": "vscode",
+  "runArgs": [
+    // give a nicer name to the container
+    "--name",
+    "on_demand_downscaling_${localEnv:USER}"
+  ],
+  "mounts": [
+    // localEnv:HOME, not "~" -- nothing expands a tilde on this path.
+    // Claude Code's config directory -- skills, plugins, agents, session
+    // history -- and its settings file, so they persist into the container
+    // instead of starting fresh each time.
+    "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind,consistency=cached",
+    "source=${localEnv:HOME}/.claude.json,target=/home/vscode/.claude.json,type=bind,consistency=cached"
+  ]
+}
