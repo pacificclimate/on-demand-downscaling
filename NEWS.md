@@ -1,5 +1,11 @@
 # News / Release Notes
 
+## 2.4.1
+
+_Release Date: 2026-Dec-02_
+
+- [Serve front-end assets locally (CSP prep)](https://github.com/pacificclimate/on-demand-downscaling/pull/40)
+
 ## 2.4.0
 
 _Release Date: 2026-Jul-31_

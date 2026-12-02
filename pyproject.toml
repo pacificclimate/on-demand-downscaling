@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "on-demand_downscaling"
-version = "2.4.0"
+version = "2.4.1"
 description = "Panel web application for on-demand climate downscaling"
 authors = ["Eric Yvorchuk", "Quintin Sparks <quintins@uvic.ca>"]
 readme = "README.md"
