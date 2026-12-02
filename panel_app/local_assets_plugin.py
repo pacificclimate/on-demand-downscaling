@@ -6,22 +6,19 @@ Load with ``panel serve ... --plugins panel_app.local_assets_plugin``.
 ``pn.extension("ipywidgets")`` (needed for the ipyleaflet map and the
 ipywidgets controls), the page also pulls in assets from CDNs:
 
-* require.js 2.3.4 from cdnjs. This is hardcoded in
-  ``ipywidgets_bokeh.widget.IPyWidget.__javascript__``.
 * Font Awesome 4.5.0 CSS from cdnjs. Panel monkeypatches it onto
   ``IPyWidget.__css__`` in ``panel/io/ipywidget.py``.
 * Font Awesome 5 CSS from cdn.holoviz.org. ``pn.extension("ipywidgets")``
   adds ``panel.io.resources.CSS_URLS["font-awesome"]`` to ``config.css_files``.
-* jupyter-leaflet JS from unpkg.com. ipywidgets_bokeh loads third-party
-  widget modules at runtime with ``requirejs`` from
-  ``<IPyWidget.cdn>/<module>@<semver>/dist/index.js``, where ``cdn``
-  defaults to https://unpkg.com.
+* jupyter-leaflet JS from unpkg.com. ipywidgets_bokeh (>=1.8) fetches
+  third-party widget modules at runtime from
+  ``<IPyWidget.cdn>/<module>@<semver>/dist/index``, where ``cdn`` defaults
+  to https://unpkg.com, and evaluates the source with ``new Function``.
 
 None of these is controlled by BOKEH_RESOURCES or Panel's resource mode, so
 this plugin changes them at import time, once per server process, before any
 session is created:
 
-* require.js is served from the vendored copy in ``panel_app/static/vendor``.
 * jupyter-leaflet is served from the AMD build that the ipyleaflet package
   installs under ``share/jupyter/nbextensions``. Its version always matches
   the installed Python package, which an unpkg semver range does not
@@ -51,19 +48,29 @@ from panel.io import resources as pn_resources
 log = logging.getLogger(__name__)
 
 URL_PREFIX = "local-assets"
-VENDOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "vendor")
-REQUIREJS_FILE = "require-2.3.7.js"
 
-# Third-party ipywidget front-end modules that ipywidgets_bokeh loads via
-# requirejs. Any module not listed here gets a 404 instead of falling back to
+# Third-party ipywidget front-end modules that ipywidgets_bokeh loads at
+# runtime. Any module not listed here gets a 404 instead of falling back to
 # a CDN. If you add a widget library, add its nbextension name here.
 WIDGET_MODULES = ("jupyter-leaflet",)
 
-REQUIREJS_URL = f"{URL_PREFIX}/vendor/{REQUIREJS_FILE}"
 WIDGET_CDN_URL = f"{URL_PREFIX}/widgets"
 FONT_AWESOME_URL = (
     f"{pn_resources.LOCAL_DIST}bundled/font-awesome/css/all.min.css"
 )
+
+
+class _WidgetModuleHandler(StaticFileHandler):
+    """Serve an nbextension directory the way unpkg serves ``dist/``.
+
+    ipywidgets_bokeh requests modules without an extension
+    (``.../dist/index``); unpkg resolves that to ``index.js``, so do the same.
+    """
+
+    def parse_url_path(self, url_path):
+        if not os.path.splitext(url_path)[1]:
+            url_path += ".js"
+        return super().parse_url_path(url_path)
 
 
 def _find_nbextension(module):
@@ -78,7 +85,6 @@ def _find_nbextension(module):
 
 
 def _patch_resources():
-    IPyWidget.__javascript__ = [REQUIREJS_URL]
     IPyWidget.__css__ = []
     pn_resources.CSS_URLS["font-awesome"] = FONT_AWESOME_URL
 
@@ -97,22 +103,16 @@ def _patch_resources():
 
 
 def _routes():
-    routes = [
-        (
-            rf"/{URL_PREFIX}/vendor/({re.escape(REQUIREJS_FILE)})",
-            StaticFileHandler,
-            {"path": VENDOR_DIR},
-        ),
-    ]
+    routes = []
     for module in WIDGET_MODULES:
         directory = _find_nbextension(module)
         log.info("Serving ipywidget module %s from %s", module, directory)
-        # requirejs asks for <module>@<semver range>/dist/<file>.js. The
-        # version segment is ignored; the installed build is always served.
+        # The loader asks for <module>@<semver range>/dist/<file>. The version
+        # segment is ignored; the installed build is always served.
         routes.append(
             (
                 rf"/{URL_PREFIX}/widgets/{re.escape(module)}@[^/]+/dist/(.*)",
-                StaticFileHandler,
+                _WidgetModuleHandler,
                 {"path": directory},
             )
         )
